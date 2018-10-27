@@ -15,7 +15,6 @@
 #include "MPU6050_6Axis_MotionApps20.h"
 #include "PID_v1.h"
 #include "MotorController.hpp"
-#include "GY_521.hpp"
 
 #if I2CDEV_IMPLEMENTATION == I2CDEV_ARDUINO_WIRE
     #include <Wire.h>
@@ -28,7 +27,7 @@
 
 MPU6050 mpu(MPU_ADDR);
 
-// Variables for MPU
+// Variables for MPU status and control
 bool isDMPReady = false;
 uint8_t dmpStatus; // 0 if initialization succeeds
 uint16_t dmpPacketSize; // default = 42
@@ -36,13 +35,11 @@ uint16_t fifoCount;
 uint8_t fifoBuffer[64];
 uint8_t mpuIntStatus;
 
-Quaternion q;           // [w, x, y, z]         quaternion container
-VectorInt16 aa;         // [x, y, z]            accel sensor measurements
-VectorInt16 aaReal;     // [x, y, z]            gravity-free accel sensor measurements
-VectorInt16 aaWorld;    // [x, y, z]            world-frame accel sensor measurements
-VectorFloat gravity;    // [x, y, z]            gravity vector
-float euler[3];         // [psi, theta, phi]    Euler angle container
-float ypr[3];           // [yaw, pitch, roll]   yaw/pitch/roll container and gravity vector
+// Variables for calculated data from DMP
+Quaternion q; // // holds QUAT_W, QUAT_X, QUAT_Y, QUAT_Z from FIFO
+int16_t gyro[3]; // Holds rotation
+VectorFloat gravity; // holds gravity vector calculated from DMP
+float ypr[3]; // 0 = yaw, 1 = pitch, 2 = roll
 
 // PID data
 double setPoint = -6.71;
@@ -64,13 +61,16 @@ const double motorCorrectionB = 1;
 MotorController motorController(inA, inB, inC, inD, enA, enB, motorCorrectionA, motorCorrectionB);
 
 // =================================================
-// ==          Interrupt Service Routine         ===
+// ===         Interrupt Service Routine         ===
 // =================================================
 volatile bool mpuInterrupt = false;
 void dmpDataReady() {
     mpuInterrupt = true;
 }
 
+// =================================================
+// ===              Program Setup                ===
+// =================================================
 void setup() {
     // join the I2C bus
     #if I2CDEV_IMPLEMENTATION == I2CDEV_ARDUINO_WIRE
@@ -86,6 +86,12 @@ void setup() {
     Serial.println(F("Initializing I2C Devices: "));
     mpu.initialize();
     dmpStatus = mpu.dmpInitialize();
+
+    // Gyro and accel offsets
+    mpu.setXGyroOffset(220);
+    mpu.setYGyroOffset(76);
+    mpu.setZGyroOffset(-85);
+    mpu.setZAccelOffset(1788);
 
     // Verify initialization
     #ifdef DEBUG_BUILD
@@ -134,14 +140,47 @@ void setup() {
     }
 }
 
+// =================================================
+// ===            Main Program Loop              ===
+// =================================================
 void loop() {
     // Do nothing if DMP initialization failed
     if(!isDMPReady) return;
 
-    while(!mpuInterrupt && fifoCount == 1024){
+    while(!mpuInterrupt && fifoCount < dmpPacketSize){
         pid.Compute();
         motorController.moveStraight(output, MIN_SPEED);
     }
 
     mpuInterrupt = false;
+    mpuIntStatus = mpu.getIntStatus();
+
+    fifoCount = mpu.getFIFOCount();
+
+    if(mpuIntStaus & 0x10 || fifoCount == 1024){
+        mpu.resetFIFO();
+        Serial.println("FIFO Overflow");
+    }
+    else if(mpuIntStatus & 0x02){
+        while(fifoCount < dmpPackeySize) fifoCount = mpu.getFIFOPacketSize();
+
+        mpu.getFIFOBytes(fifoBuffer, dmpPacketSize);
+        fifoCount -= dmpPacketSize;
+
+        mpu.dmpGetQuaternion((&q, fifoBuffer);
+        mpu.getRotation(&gyro[0], &gyro[1], &gyro[2]);
+        mpu.dmpGetGravity(&gravity, &q);
+        mpu.dmpGetYawPitchRoll(ypr, &q, &gravity);
+        // TODO: implement complementary filter
+        input = ypr[1] * RAD_TO_DEG + 180; // Supposing at upright position, pitch is 180 degrees
+
+        #ifdef DEBUG_BUILD
+            Serial.print("Yaw/Pitch/Roll: ");
+            Serial.print(ypr[0] * RAD_TO_DEG);
+            Serial.print("\t");
+            Serial.print(ypr[1] * RAD_TO_DEG);
+            Serial.print("\t");
+            Serial.println(ypr[2] * RAD_TO_DEG);
+        #endif
+    }
 }
