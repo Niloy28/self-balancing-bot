@@ -42,12 +42,12 @@ VectorFloat gravity; // holds gravity vector calculated from DMP
 float ypr[3]; // 0 = yaw, 1 = pitch, 2 = roll
 
 // PID data
-double setPoint = -6.71;
+double setPoint = 176.91;
 double input = setPoint, output;
 double Kp = 12;
 double Kd = 0;
 double Ki = 5;
-PID pid(&angle[1], &output, &setPoint, Kp, Ki, Kd, DIRECT);
+PID pid(&input, &output, &setPoint, Kp, Ki, Kd, DIRECT);
 
 // Motor config
 const int inA = 6;
@@ -87,6 +87,8 @@ void setup() {
     mpu.initialize();
     dmpStatus = mpu.dmpInitialize();
 
+    attachInterrupt(0, dmpDataReady, RISING);
+
     // Gyro and accel offsets
     mpu.setXGyroOffset(220);
     mpu.setYGyroOffset(76);
@@ -112,7 +114,7 @@ void setup() {
         mpu.setAccelFIFOEnabled(true);
 
         // Get DMP packet size ; default = 42B
-        dmpPacketSize = mpu.getFIFOPacketSize();
+        dmpPacketSize = mpu.dmpGetFIFOPacketSize();
 
         // Get interrupt byte
         mpuIntStatus = mpu.getIntStatus();
@@ -136,7 +138,7 @@ void setup() {
         pid.SetOutputLimits(-160, 160);
     }
     else{
-        Serial.println(F("DMP Error!!!");
+        Serial.println(F("DMP Error!!!"));
     }
 }
 
@@ -157,18 +159,18 @@ void loop() {
 
     fifoCount = mpu.getFIFOCount();
 
-    if(mpuIntStaus & 0x10 || fifoCount == 1024){
+    if(mpuIntStatus & 0x10 || fifoCount == 1024){
         mpu.resetFIFO();
         Serial.println("FIFO Overflow");
     }
     else if(mpuIntStatus & 0x02){
-        while(fifoCount < dmpPackeySize) fifoCount = mpu.getFIFOPacketSize();
+        while(fifoCount < dmpPacketSize) fifoCount = mpu.getFIFOCount();
 
         mpu.getFIFOBytes(fifoBuffer, dmpPacketSize);
         fifoCount -= dmpPacketSize;
 
-        mpu.dmpGetQuaternion((&q, fifoBuffer);
-        mpu.getRotation(&gyro[0], &gyro[1], &gyro[2]);
+        mpu.dmpGetQuaternion(&q, fifoBuffer);
+        mpu.dmpGetGyro(gyro, fifoBuffer);
         mpu.dmpGetGravity(&gravity, &q);
         mpu.dmpGetYawPitchRoll(ypr, &q, &gravity);
         // TODO: implement complementary filter
