@@ -90,10 +90,12 @@ void setup() {
     attachInterrupt(0, dmpDataReady, RISING);
 
     // Gyro and accel offsets
-    mpu.setXGyroOffset(220);
-    mpu.setYGyroOffset(76);
-    mpu.setZGyroOffset(-85);
-    mpu.setZAccelOffset(1788);
+    mpu.setXGyroOffset(262);
+    mpu.setYGyroOffset(-29);
+    mpu.setZGyroOffset(-10);
+    mpu.setXAccelOffset(-2109)
+    mpu.setYAccelOffset(394)
+    mpu.setZAccelOffset(1341);
 
     // Verify initialization
     #ifdef DEBUG_BUILD
