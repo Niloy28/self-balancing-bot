@@ -9,12 +9,12 @@ An Arduino program for controlling a self balancing bot with PID.
 
 ### How to setup the code ###
 
-*The following components are required to use the code:* 
-	*Arduino (Uno used in this project)
-	*MPU6050 (GY-521 Breakout Board)
-	*L298N Motor Driver
-	*9V DC Motors
-	*Power supply for the Uno & driver (12V LiPo used)
+*  The following components are required to use the code:
+	*  Arduino (Uno used in this project)
+	*  MPU6050 (GY-521 Breakout Board)
+	*  L298N Motor Driver
+	*  9V DC Motors
+	*  Power supply for the Uno & driver (12V LiPo used)
 
 This project uses classes to perform calculations for the PID, processing data from MPU, & controlling the motors.
 It uses the I2CDev library from Jeff Rowberg.
