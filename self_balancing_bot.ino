@@ -14,18 +14,17 @@
 #include "I2Cdev.h"
 #include "MPU6050_6Axis_MotionApps20.h"
 #include "PID_v1.h"
-#include "MotorController.hpp"
+#include "MotorController.h"
 
 #if I2CDEV_IMPLEMENTATION == I2CDEV_ARDUINO_WIRE
     #include <Wire.h>
 #endif
 
 #define MIN_SPEED 20
-#define MPU_ADDR 0x68
 
 #define DEBUG_BUILD
 
-MPU6050 mpu(MPU_ADDR);
+MPU6050 mpu;
 
 // Variables for MPU status and control
 bool isDMPReady = false;
@@ -42,11 +41,11 @@ VectorFloat gravity; // holds gravity vector calculated from DMP
 float ypr[3]; // 0 = yaw, 1 = pitch, 2 = roll
 
 // PID data
-double setPoint = 176.91;
+double setPoint = 178.57;
 double input = setPoint, output;
-double Kp = 12;
-double Kd = 0;
-double Ki = 5;
+double Kp = 50;
+double Kd = 1.4;
+double Ki = 60;
 PID pid(&input, &output, &setPoint, Kp, Ki, Kd, DIRECT);
 
 // Motor config
@@ -56,8 +55,8 @@ const int inC = 8;
 const int inD = 9;
 const int enA = 5;
 const int enB = 10;
-const double motorCorrectionA = 1.098;
-const double motorCorrectionB = 1;
+const double motorCorrectionA = 0.549;
+const double motorCorrectionB = 0.5;
 MotorController motorController(inA, inB, inC, inD, enA, enB, motorCorrectionA, motorCorrectionB);
 
 // =================================================
@@ -80,21 +79,20 @@ void setup() {
         Fastwire::setup(400, true);
     #endif
 
-    Serial.begin(9600);
+    // Setup serial communication, only 115200 baud or above works
+    Serial.begin(115200);
 
     // Initialize mpu
     Serial.println(F("Initializing I2C Devices: "));
     mpu.initialize();
     dmpStatus = mpu.dmpInitialize();
 
-    attachInterrupt(0, dmpDataReady, RISING);
-
     // Gyro and accel offsets
     mpu.setXGyroOffset(262);
     mpu.setYGyroOffset(-29);
     mpu.setZGyroOffset(-10);
-    mpu.setXAccelOffset(-2109)
-    mpu.setYAccelOffset(394)
+    mpu.setXAccelOffset(-2109);
+    mpu.setYAccelOffset(394);
     mpu.setZAccelOffset(1341);
 
     // Verify initialization
@@ -108,18 +106,14 @@ void setup() {
         // Enable DMP
         mpu.setDMPEnabled(true);
 
-        // Enable FIFO & setup FIFO data entry
-        mpu.setFIFOEnabled(true);
-        mpu.setXGyroFIFOEnabled(true);
-        mpu.setYGyroFIFOEnabled(true);
-        mpu.setZGyroFIFOEnabled(true);
-        mpu.setAccelFIFOEnabled(true);
-
-        // Get DMP packet size ; default = 42B
-        dmpPacketSize = mpu.dmpGetFIFOPacketSize();
+        // Setup interrupt
+        attachInterrupt(0, dmpDataReady, RISING);
 
         // Get interrupt byte
         mpuIntStatus = mpu.getIntStatus();
+
+        // Get DMP packet size ; default = 42B
+        dmpPacketSize = mpu.dmpGetFIFOPacketSize();
 
         // Verify DMP initialization
         #ifdef DEBUG_BUILD
@@ -172,19 +166,16 @@ void loop() {
         fifoCount -= dmpPacketSize;
 
         mpu.dmpGetQuaternion(&q, fifoBuffer);
-        mpu.dmpGetGyro(gyro, fifoBuffer);
         mpu.dmpGetGravity(&gravity, &q);
         mpu.dmpGetYawPitchRoll(ypr, &q, &gravity);
         // TODO: implement complementary filter
         input = ypr[1] * RAD_TO_DEG + 180; // Supposing at upright position, pitch is 180 degrees
 
         #ifdef DEBUG_BUILD
-            Serial.print("Yaw/Pitch/Roll: ");
-            Serial.print(ypr[0] * RAD_TO_DEG);
+            Serial.print("Pitch/Roll: ");
+            Serial.print(input);
             Serial.print("\t");
-            Serial.print(ypr[1] * RAD_TO_DEG);
-            Serial.print("\t");
-            Serial.println(ypr[2] * RAD_TO_DEG);
+            Serial.println(ypr[2] * RAD_TO_DEG + 180);
         #endif
     }
 }
