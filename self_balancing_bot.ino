@@ -62,8 +62,11 @@ MotorController motorController(inA, inB, inC, inD, enA, enB, motorCorrectionA, 
 // =================================================
 // ===         Interrupt Service Routine         ===
 // =================================================
+// Interrupt pin INT on the MPU goes HIGH whenever a packet of data is reday to be read from the DMP.
+// The bool is set to TRUE for each interrupt to indicate that data is reday to process and calculate orientation of the bot.
 volatile bool mpuInterrupt = false;
 void dmpDataReady() {
+    // Set to TRUE when an interrupt occurs
     mpuInterrupt = true;
 }
 
@@ -84,10 +87,10 @@ void setup() {
 
     // Initialize mpu
     Serial.println(F("Initializing I2C Devices: "));
-    mpu.initialize();
-    dmpStatus = mpu.dmpInitialize();
+    mpu.initialize(); // Wakes MPU from sleep, sets gyro range to -250 to +250 degrees & accel range from -2g to +2g
+    dmpStatus = mpu.dmpInitialize(); // Initializes DMP & return 0 if initialization successful
 
-    // Gyro and accel offsets
+    // Sets the gyro and accel offsets
     mpu.setXGyroOffset(262);
     mpu.setYGyroOffset(-29);
     mpu.setZGyroOffset(-10);
@@ -102,20 +105,22 @@ void setup() {
         Serial.println(dmpStatus == 0 ? F("DMP initialization successful!") : F("DMP initialization failed!"));
     #endif
 
+    // Further program setup only if DMP init was successful
     if(dmpStatus == 0){
         // Enable DMP
-        mpu.setDMPEnabled(true);
+        mpu.setDMPEnabled(true); // Re-enables DMP as it is disabled after DMP initialization
 
-        // Setup interrupt
+        // Setup which Arduino pin the INT pin of the MPU is connected to &
+        // which ISR to execute when INT pin goes from LOW to HIGH
         attachInterrupt(0, dmpDataReady, RISING);
 
         // Get interrupt byte
         mpuIntStatus = mpu.getIntStatus();
 
-        // Get DMP packet size ; default = 42B
+        // Get DMP packet size ; default = 42 Bytes
         dmpPacketSize = mpu.dmpGetFIFOPacketSize();
 
-        // Verify DMP initialization
+        // Verify DMP initialization in serial monitor
         #ifdef DEBUG_BUILD
             Serial.println(mpu.getFIFOEnabled() ? F("FIFO Enabled!") : F("FIFO Not Enabled!"));
             Serial.println(mpu.getXGyroFIFOEnabled() ? F("FIFO X Gyro Enabled!") : F("FIFO X Gyro Not Enabled!"));
@@ -126,7 +131,7 @@ void setup() {
             Serial.println(dmpPacketSize);
         #endif
 
-        isDMPReady = true;
+        isDMPReady = true; // Set to TRUE to indicate successful initialization in main loop
 
         // Setup PID
         pid.SetMode(AUTOMATIC);
@@ -145,30 +150,35 @@ void loop() {
     // Do nothing if DMP initialization failed
     if(!isDMPReady) return;
 
+    // If no interrupt has occured & no. of bytes in FIFO is less than the DMP packet size,
+    // information for the bot's orientation is not ready. So use pre-existing data to correct orientation.
     while(!mpuInterrupt && fifoCount < dmpPacketSize){
         pid.Compute();
         motorController.moveStraight(output, MIN_SPEED);
     }
 
-    mpuInterrupt = false;
-    mpuIntStatus = mpu.getIntStatus();
+    mpuInterrupt = false; // Used to reset the bool to FALSE in each loop, so consequent interrupts can be detected
+    mpuIntStatus = mpu.getIntStatus(); // Reads entire interrupt byte from DMP
 
     fifoCount = mpu.getFIFOCount();
 
-    if(mpuIntStatus & 0x10 || fifoCount == 1024){
+    // If MPU6050_INTERRUPT_FIFO_OFLOW_BIT is set or the FIFO is already full, reset the FIFO for new data
+    if(mpuIntStatus & 0x10 || fifoCount == 1024){ 
         mpu.resetFIFO();
         Serial.println("FIFO Overflow");
     }
-    else if(mpuIntStatus & 0x02){
+    else if(mpuIntStatus & 0x02){ // If DMP calculations are ready
+        // Wait until all DMP data is written to FIFO
         while(fifoCount < dmpPacketSize) fifoCount = mpu.getFIFOCount();
 
+        // Write data from from FIFO into fifoBuffer
         mpu.getFIFOBytes(fifoBuffer, dmpPacketSize);
         fifoCount -= dmpPacketSize;
 
+        // Calculate orientation from data read from FIFO
         mpu.dmpGetQuaternion(&q, fifoBuffer);
         mpu.dmpGetGravity(&gravity, &q);
         mpu.dmpGetYawPitchRoll(ypr, &q, &gravity);
-        // TODO: implement complementary filter
         input = ypr[1] * RAD_TO_DEG + 180; // Supposing at upright position, pitch is 180 degrees
 
         #ifdef DEBUG_BUILD
