@@ -168,7 +168,6 @@ void loop() {
         mpu.dmpGetQuaternion(&q, fifoBuffer);
         mpu.dmpGetGravity(&gravity, &q);
         mpu.dmpGetYawPitchRoll(ypr, &q, &gravity);
-        // TODO: implement complementary filter
         input = ypr[1] * RAD_TO_DEG + 180; // Supposing at upright position, pitch is 180 degrees
 
         #ifdef DEBUG_BUILD
