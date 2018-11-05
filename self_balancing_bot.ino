@@ -1,5 +1,4 @@
 /* For documentation purposes
- *
  * #define MPU6050_INTERRUPT_FF_BIT            7
  * #define MPU6050_INTERRUPT_MOT_BIT           6
  * #define MPU6050_INTERRUPT_ZMOT_BIT          5
@@ -8,20 +7,17 @@
  * #define MPU6050_INTERRUPT_PLL_RDY_INT_BIT   2
  * #define MPU6050_INTERRUPT_DMP_INT_BIT       1
  * #define MPU6050_INTERRUPT_DATA_RDY_BIT      0
- *
   */
 
 #include "I2Cdev.h"
 #include "MPU6050_6Axis_MotionApps20.h"
 #include "PID_v1.h"
 #include "MotorController.h"
-
 #if I2CDEV_IMPLEMENTATION == I2CDEV_ARDUINO_WIRE
     #include <Wire.h>
 #endif
 
 #define MIN_SPEED 20
-
 #define DEBUG_BUILD
 
 MPU6050 mpu;
@@ -36,16 +32,15 @@ uint8_t mpuIntStatus;
 
 // Variables for calculated data from DMP
 Quaternion q; // // holds QUAT_W, QUAT_X, QUAT_Y, QUAT_Z from FIFO
-int16_t gyro[3]; // Holds rotation
 VectorFloat gravity; // holds gravity vector calculated from DMP
 float ypr[3]; // 0 = yaw, 1 = pitch, 2 = roll
 
 // PID data
-double setPoint = 178.57;
+    double setPoint = 183.82;
 double input = setPoint, output;
-double Kp = 50;
-double Kd = 1.4;
-double Ki = 60;
+double Kp = 48;
+double Kd = 2.9;
+double Ki = 65;
 PID pid(&input, &output, &setPoint, Kp, Ki, Kd, DIRECT);
 
 // Motor config
@@ -55,7 +50,7 @@ const int inC = 8;
 const int inD = 9;
 const int enA = 5;
 const int enB = 10;
-const double motorCorrectionA = 0.549;
+const double motorCorrectionA = 0.5;
 const double motorCorrectionB = 0.5;
 MotorController motorController(inA, inB, inC, inD, enA, enB, motorCorrectionA, motorCorrectionB);
 
@@ -106,12 +101,10 @@ void setup() {
         // Enable DMP
         mpu.setDMPEnabled(true);
 
-        // Setup interrupt
+        // Setup interrupt & get interrupt byte
         attachInterrupt(0, dmpDataReady, RISING);
-
-        // Get interrupt byte
         mpuIntStatus = mpu.getIntStatus();
-
+        
         // Get DMP packet size ; default = 42B
         dmpPacketSize = mpu.dmpGetFIFOPacketSize();
 
@@ -131,11 +124,9 @@ void setup() {
         // Setup PID
         pid.SetMode(AUTOMATIC);
         pid.SetSampleTime(10);
-        pid.SetOutputLimits(-160, 160);
+        pid.SetOutputLimits(-255, 255);
     }
-    else{
-        Serial.println(F("DMP Error!!!"));
-    }
+    else Serial.println(F("DMP Error!!!"));
 }
 
 // =================================================
@@ -145,6 +136,7 @@ void loop() {
     // Do nothing if DMP initialization failed
     if(!isDMPReady) return;
 
+    // No data from DMP, perform orientation correction
     while(!mpuInterrupt && fifoCount < dmpPacketSize){
         pid.Compute();
         motorController.moveStraight(output, MIN_SPEED);
@@ -152,7 +144,6 @@ void loop() {
 
     mpuInterrupt = false;
     mpuIntStatus = mpu.getIntStatus();
-
     fifoCount = mpu.getFIFOCount();
 
     if(mpuIntStatus & 0x10 || fifoCount == 1024){
@@ -160,6 +151,7 @@ void loop() {
         Serial.println("FIFO Overflow");
     }
     else if(mpuIntStatus & 0x02){
+        // Wait until a data packet is written to the FIFO
         while(fifoCount < dmpPacketSize) fifoCount = mpu.getFIFOCount();
 
         mpu.getFIFOBytes(fifoBuffer, dmpPacketSize);
@@ -168,13 +160,15 @@ void loop() {
         mpu.dmpGetQuaternion(&q, fifoBuffer);
         mpu.dmpGetGravity(&gravity, &q);
         mpu.dmpGetYawPitchRoll(ypr, &q, &gravity);
-        input = ypr[1] * RAD_TO_DEG + 180; // Supposing at upright position, pitch is 180 degrees
+        input = ypr[1] * RAD_TO_DEG + 180; // Assuming that at upright position, pitch is 180 degrees
 
         #ifdef DEBUG_BUILD
             Serial.print("Pitch/Roll: ");
             Serial.print(input);
             Serial.print("\t");
             Serial.println(ypr[2] * RAD_TO_DEG + 180);
+            Serial.print("Output: ");
+            Serial.println(output);
         #endif
     }
 }
